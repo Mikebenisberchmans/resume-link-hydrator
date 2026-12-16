@@ -57,12 +57,23 @@ class PipelineDiagnostics(_Strict):
     hallucinated_uris: list[str] = Field(default_factory=list)
 
 
+class JobProfile(_Strict):
+    """Condensed job description: canonical skill names instead of raw prose."""
+
+    role_title: str | None
+    must_have: list[str]
+    nice_to_have: list[str]
+    responsibilities: list[str]
+    keywords: list[str]
+
+
 class TailorResponse(_Strict):
     """Result of one pipeline run."""
 
     tailored_resume: ParsedResume
     tailored_markdown: str
     diagnostics: PipelineDiagnostics
+    job_profile: JobProfile
 
 
 class RecoveredLink(_Strict):

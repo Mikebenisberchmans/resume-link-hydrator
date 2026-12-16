@@ -13,13 +13,9 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from fastapi.testclient import TestClient
 
-import os
-
-os.environ["LLM_PROVIDER"] = "mock"
-
 from app.extractors.pdf_hybrid import extract_pdf_hybrid
 from app.main import app
-from app.schemas.resume import ParsedResume
+from app.schemas.resume import JobProfile, ParsedResume
 from app.services.llm_client import BaseLLMClient, MockLLMClient, get_llm_client
 
 ALPHA_GH = "https://github.com/janedoe/alpha-pipeline"
@@ -255,8 +251,8 @@ def test_compare_endpoint_reports_recovered_links(client: TestClient) -> None:
 class TamperingLLM(MockLLMClient):
     """Simulates an LLM that, while tailoring, swaps, drops and invents links."""
 
-    async def tailor_resume(self, *, resume: ParsedResume, job_description: str) -> ParsedResume:
-        out = await super().tailor_resume(resume=resume, job_description=job_description)
+    async def tailor_resume(self, *, resume: ParsedResume, job_profile: JobProfile) -> ParsedResume:
+        out = await super().tailor_resume(resume=resume, job_profile=job_profile)
         a, b = out.projects[0], out.projects[1]
         a.links, b.links = b.links[:1], a.links[:]  # swap + drop
         a.links[0] = a.links[0].model_copy(update={"url": "https://evil.example.com/hallucinated"})

@@ -15,7 +15,7 @@ from app.pipelines.common import (
     run_blocking,
 )
 from app.pipelines.common import match_projects as _match
-from app.schemas.resume import ParsedResume, ProjectLink, TailorResponse
+from app.schemas.resume import JobProfile, ParsedResume, ProjectLink, TailorResponse
 from app.services.llm_client import BaseLLMClient
 
 PIPELINE_MODE = "hybrid_link_safe"
@@ -86,7 +86,7 @@ def reconcile_links(
 
 
 async def run_hybrid_pipeline(
-    *, data: bytes, kind: FileKind, job_description: str, llm: BaseLLMClient
+    *, data: bytes, kind: FileKind, job_profile: JobProfile, llm: BaseLLMClient
 ) -> TailorResponse:
     """Run all four stages and return the tailored resume with an audit."""
     # Stages 1-2: dual-stream extraction + spatial binding -> link-hydrated Markdown.
@@ -98,7 +98,7 @@ async def run_hybrid_pipeline(
     parsed = assign_project_ids(await llm.extract_resume(resume_markdown=extraction.markdown))
     key_map = _match(parsed.projects, truth)
     snapshot = snapshot_links(parsed, truth)
-    tailored = await llm.tailor_resume(resume=parsed, job_description=job_description)
+    tailored = await llm.tailor_resume(resume=parsed, job_profile=job_profile)
     tailored = align_to_original(parsed, tailored)
     # Stage 4: deterministic reconciliation + audit.
     final = reconcile_links(tailored, snapshot, truth, key_map)
@@ -107,4 +107,5 @@ async def run_hybrid_pipeline(
         tailored_resume=final,
         tailored_markdown=render_resume_markdown(final),
         diagnostics=diagnostics,
+        job_profile=job_profile,
     )

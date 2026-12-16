@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import logging
 import re
 import threading
 from collections import defaultdict
@@ -11,10 +12,19 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import ParamSpec, TypeVar
 
+from app.config import get_settings
 from app.extractors.base import HybridExtraction
-from app.schemas.resume import ParsedResume, PipelineDiagnostics, Project, ProjectLink
-from app.services.heuristic import parse_markdown_resume
+from app.schemas.resume import (
+    JobProfile,
+    ParsedResume,
+    PipelineDiagnostics,
+    Project,
+    ProjectLink,
+)
+from app.services.heuristic import heuristic_job_profile, parse_markdown_resume
+from app.services.llm_client import BaseLLMClient, LLMError
 
+logger = logging.getLogger("resume_tailor")
 P = ParamSpec("P")
 T = TypeVar("T")
 
@@ -186,3 +196,31 @@ def render_resume_markdown(resume: ParsedResume) -> str:
     if resume.skills:
         out += ["## Skills", ", ".join(resume.skills)]
     return "\n".join(out) + "\n"
+
+
+async def build_job_profile(llm: BaseLLMClient, job_description: str) -> JobProfile:
+    """JD layer: raw (possibly huge) text -> compact skills profile.
+
+    The text is capped first; if the LLM fails (all models down) the offline vocabulary
+    extractor is used so a flaky model never blocks the whole request.
+    """
+    jd = job_description.strip()[: get_settings().max_jd_chars]
+    try:
+        profile = await llm.analyze_job(job_description=jd)
+    except LLMError as exc:
+        logger.warning("JD analysis via LLM failed (%s); using offline extractor", exc)
+        profile = heuristic_job_profile(jd)
+
+    def clean(items: list[str]) -> list[str]:
+        return list(dict.fromkeys(i.strip() for i in items if i.strip()))
+
+    must, nice = clean(profile.must_have), clean(profile.nice_to_have)
+    keywords = clean([*must, *nice, *profile.keywords])[:25]
+    return profile.model_copy(
+        update={
+            "must_have": must,
+            "nice_to_have": nice,
+            "keywords": keywords,
+            "responsibilities": clean(profile.responsibilities)[:6],
+        }
+    )

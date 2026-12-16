@@ -5,13 +5,14 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Annotated
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.routers.resume import router as resume_router
-from app.services.llm_client import get_llm_client
+from app.services.llm_client import BaseLLMClient, get_llm_client
 
 logger = logging.getLogger("resume_tailor")
 
@@ -44,6 +45,6 @@ app.include_router(resume_router, prefix="/api/v1/resume", tags=["resume"])
 
 
 @app.get("/health", tags=["meta"])
-async def health() -> dict[str, str]:
+async def health(llm: Annotated[BaseLLMClient, Depends(get_llm_client)]) -> dict[str, str]:
     """Liveness probe; also reports which LLM backend is active."""
-    return {"status": "ok", "llm_backend": get_llm_client().name}
+    return {"status": "ok", "llm_backend": llm.name}

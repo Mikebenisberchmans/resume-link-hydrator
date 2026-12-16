@@ -12,7 +12,7 @@ from app.pipelines.common import (
     render_resume_markdown,
     run_blocking,
 )
-from app.schemas.resume import TailorResponse
+from app.schemas.resume import JobProfile, TailorResponse
 from app.services.llm_client import BaseLLMClient
 
 PIPELINE_MODE = "naive_broken"
@@ -22,7 +22,7 @@ async def run_naive_pipeline(
     *,
     data: bytes,
     kind: FileKind,
-    job_description: str,
+    job_profile: JobProfile,
     llm: BaseLLMClient,
     strategy: NaiveStrategy = "plain_text",
 ) -> TailorResponse:
@@ -39,7 +39,7 @@ async def run_naive_pipeline(
     parsed = await llm.parse_and_tailor(
         resume_text=naive.text,
         images=naive.images,
-        job_description=job_description,
+        job_profile=job_profile,
         vision_fallback_text=naive.vision_fallback_text,
     )
     parsed = assign_project_ids(parsed)
@@ -49,4 +49,5 @@ async def run_naive_pipeline(
         tailored_resume=parsed,
         tailored_markdown=render_resume_markdown(parsed),
         diagnostics=diagnostics,
+        job_profile=job_profile,
     )

@@ -14,6 +14,7 @@ from app.extractors.base import (
     UnsupportedFileTypeError,
     detect_file_kind,
 )
+from app.pipelines.common import build_job_profile
 from app.pipelines.compare import run_comparison
 from app.pipelines.hybrid_pipeline import run_hybrid_pipeline
 from app.pipelines.naive_pipeline import run_naive_pipeline
@@ -62,12 +63,11 @@ async def tailor_resume(
     mode: PipelineMode = pipeline_mode_form or pipeline_mode_query or "hybrid_link_safe"
     data, kind = await _load(file)
     try:
+        profile = await build_job_profile(llm, job_description)  # JD -> Python, Docker, ...
         if mode == "hybrid_link_safe":
-            return await run_hybrid_pipeline(
-                data=data, kind=kind, job_description=job_description, llm=llm
-            )
+            return await run_hybrid_pipeline(data=data, kind=kind, job_profile=profile, llm=llm)
         return await run_naive_pipeline(
-            data=data, kind=kind, job_description=job_description, llm=llm, strategy=naive_strategy
+            data=data, kind=kind, job_profile=profile, llm=llm, strategy=naive_strategy
         )
     except (ExtractionError, LLMError) as exc:
         raise _http(exc) from exc
@@ -83,10 +83,11 @@ async def compare_pipelines(
     """Run both pipelines concurrently and return a side-by-side diff."""
     data, kind = await _load(file)
     try:
+        profile = await build_job_profile(llm, job_description)  # analysed once, shared
         return await run_comparison(
             data=data,
             kind=kind,
-            job_description=job_description,
+            job_profile=profile,
             llm=llm,
             naive_strategy=naive_strategy,
         )

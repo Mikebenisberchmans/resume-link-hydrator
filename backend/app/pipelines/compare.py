@@ -7,7 +7,13 @@ import asyncio
 from app.extractors.base import FileKind, NaiveStrategy
 from app.pipelines.hybrid_pipeline import run_hybrid_pipeline
 from app.pipelines.naive_pipeline import run_naive_pipeline
-from app.schemas.resume import CompareResponse, DiffSummary, RecoveredLink, TailorResponse
+from app.schemas.resume import (
+    CompareResponse,
+    DiffSummary,
+    JobProfile,
+    RecoveredLink,
+    TailorResponse,
+)
 from app.services.llm_client import BaseLLMClient
 
 
@@ -55,15 +61,15 @@ async def run_comparison(
     *,
     data: bytes,
     kind: FileKind,
-    job_description: str,
+    job_profile: JobProfile,
     llm: BaseLLMClient,
     naive_strategy: NaiveStrategy = "plain_text",
 ) -> CompareResponse:
     """Run both pipelines with ``asyncio.gather`` and diff them."""
     hybrid, naive = await asyncio.gather(
-        run_hybrid_pipeline(data=data, kind=kind, job_description=job_description, llm=llm),
+        run_hybrid_pipeline(data=data, kind=kind, job_profile=job_profile, llm=llm),
         run_naive_pipeline(
-            data=data, kind=kind, job_description=job_description, llm=llm, strategy=naive_strategy
+            data=data, kind=kind, job_profile=job_profile, llm=llm, strategy=naive_strategy
         ),
     )
     return CompareResponse(

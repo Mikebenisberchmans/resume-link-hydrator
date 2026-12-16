@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from app.schemas.resume import Experience, ParsedResume, Project, ProjectLink
+from app.schemas.resume import Experience, JobProfile, ParsedResume, Project, ProjectLink
 
 LINK_RE = re.compile(r"\[(?P<label>(?:[^\[\]\\]|\\.)*)\]\((?:<(?P<u1>[^>]*)>|(?P<u2>[^)\s]*))\)")
 BULLET_RE = re.compile(r"^(?:[•●▪■◦‣∙·]\s*|[-*–]\s+)")
@@ -231,19 +231,80 @@ def parse_markdown_resume(markdown: str) -> ParsedResume:
     )
 
 
-def jd_keywords(job_description: str) -> set[str]:
-    """Lower-cased content words of a job description."""
-    return {
-        w for w in re.findall(r"[a-z][a-z0-9+#.\-]{2,}", job_description.lower()) if w not in _STOP
-    }
+_TECH: list[tuple[str, str]] = [
+    ("Python", r"python"), ("Docker", r"docker"), ("PyTorch", r"py\s?torch"),
+    ("TensorFlow", r"tensor\s?flow"), ("Kubernetes", r"kubernetes|k8s"),
+    ("AWS", r"aws|amazon web services"), ("GCP", r"gcp|google cloud"), ("Azure", r"azure"),
+    ("FastAPI", r"fast\s?api"), ("Django", r"django"), ("Flask", r"flask"),
+    ("React", r"react(?:\.?js)?"), ("TypeScript", r"typescript"), ("JavaScript", r"javascript"),
+    ("Node.js", r"node\.?js"), ("SQL", r"sql"), ("PostgreSQL", r"postgres(?:ql)?"),
+    ("MongoDB", r"mongo(?:db)?"), ("Redis", r"redis"), ("Kafka", r"kafka"), ("Spark", r"spark"),
+    ("Git", r"git"), ("CI/CD", r"ci\s*/\s*cd"), ("Linux", r"linux"),
+    ("LLMs", r"llms?|large language models?"), ("RAG", r"rag|retrieval[- ]augmented"),
+    ("NLP", r"nlp|natural language processing"), ("Machine Learning", r"machine learning|ml"),
+    ("Deep Learning", r"deep learning"), ("Pandas", r"pandas"), ("NumPy", r"numpy"),
+    ("scikit-learn", r"scikit[- ]learn|sklearn"), ("Java", r"java"), ("Golang", r"golang"),
+    ("Rust", r"rust"), ("C++", r"c\+\+"), ("REST APIs", r"rest(?:ful)?\s+apis?"),
+    ("GraphQL", r"graphql"), ("Terraform", r"terraform"), ("MLOps", r"mlops"),
+    ("Hugging Face", r"hugging\s?face"), ("Airflow", r"airflow"),
+    ("Computer Vision", r"computer vision"),
+]  # fmt: skip
+_TECH_RE = [
+    (name, re.compile(rf"(?<![A-Za-z0-9+#]){pat}(?![A-Za-z0-9+#])", re.I)) for name, pat in _TECH
+]
+_NICE_RE = re.compile(
+    r"nice to have|preferred|bonus|a plus|good to have|optional|familiarity|exposure to", re.I
+)
 
 
-def heuristic_tailor(resume: ParsedResume, job_description: str) -> ParsedResume:
-    """Stub tailoring: promote JD-relevant bullets and skills (never touches ids or links)."""
-    kws = jd_keywords(job_description)
+def heuristic_job_profile(job_description: str) -> JobProfile:
+    """Offline JD -> canonical skills (Python, Docker, PyTorch, ...). Also the LLM fallback."""
+    must: dict[str, int] = {}
+    nice: dict[str, int] = {}
+    offset = 0
+    for chunk in re.split(r"(?<=[.;!?])\s+|\n", job_description):
+        is_nice = bool(_NICE_RE.search(chunk))
+        for name, rx in _TECH_RE:
+            m = rx.search(chunk)
+            if m:
+                (nice if is_nice else must).setdefault(name, offset + m.start())
+        offset += len(chunk) + 1
+    nice = {k: v for k, v in nice.items() if k not in must}
+    must_l = sorted(must, key=lambda k: must[k])
+    nice_l = sorted(nice, key=lambda k: nice[k])
+    keywords = [*must_l, *nice_l]
+    if len(keywords) < 3:  # no known tech vocabulary: fall back to frequent content words
+        freq: dict[str, int] = {}
+        for w in re.findall(r"[a-z][a-z0-9+#.\-]{2,}", job_description.lower()):
+            if w not in _STOP:
+                freq[w] = freq.get(w, 0) + 1
+        keywords += [w for w, _ in sorted(freq.items(), key=lambda kv: -kv[1])[:12]]
+    lines = [ln.strip() for ln in job_description.splitlines() if ln.strip()]
+    title = lines[0] if lines and len(lines[0]) <= 80 and not lines[0].endswith(".") else None
+    resp = [BULLET_RE.sub("", ln)[:140] for ln in lines if BULLET_RE.match(ln)][:6]
+    return JobProfile(
+        role_title=title,
+        must_have=must_l,
+        nice_to_have=nice_l,
+        responsibilities=resp,
+        keywords=list(dict.fromkeys(keywords))[:25],
+    )
+
+
+def heuristic_tailor(resume: ParsedResume, profile: JobProfile) -> ParsedResume:
+    """Stub tailoring: promote bullets/skills that mention the profile's skills.
+
+    Never touches project ids or links.
+    """
+    weights: dict[str, int] = dict.fromkeys(profile.keywords, 1)
+    weights.update(dict.fromkeys(profile.must_have, 2))
+    patterns = [
+        (re.compile(rf"(?<![A-Za-z0-9+#]){re.escape(k)}(?![A-Za-z0-9+#])", re.I), w)
+        for k, w in weights.items()
+    ]
 
     def score(text: str) -> int:
-        return len(set(re.findall(r"[a-z][a-z0-9+#.\-]{2,}", text.lower())) & kws)
+        return sum(w for rx, w in patterns if rx.search(text))
 
     out = resume.model_copy(deep=True)
     for exp in out.experience:
