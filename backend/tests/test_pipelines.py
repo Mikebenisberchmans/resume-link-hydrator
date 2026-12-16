@@ -13,6 +13,10 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from fastapi.testclient import TestClient
 
+import os
+
+os.environ["LLM_PROVIDER"] = "mock"
+
 from app.extractors.pdf_hybrid import extract_pdf_hybrid
 from app.main import app
 from app.schemas.resume import ParsedResume
