@@ -1,0 +1,60 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@theme inline {
+  --color-bg: var(--el-bg);
+  --color-surface: var(--el-surface);
+  --color-muted: var(--el-surface-muted);
+  --color-line: var(--el-border);
+  --color-line-strong: var(--el-border-strong);
+  --color-ink: var(--el-ink);
+  --color-ink-2: var(--el-ink-muted);
+  --color-ink-3: var(--el-ink-subtle);
+  --color-accent: var(--el-accent);
+  --color-accent-soft: var(--el-accent-soft);
+  --color-accent-deep: var(--el-accent-deep);
+  --color-ok: var(--el-ok);
+  --color-ok-soft: var(--el-ok-soft);
+  --color-warn: var(--el-warn);
+  --color-warn-soft: var(--el-warn-soft);
+  --color-danger: var(--el-danger);
+  --color-danger-soft: var(--el-danger-soft);
+  --font-serif: var(--el-font-serif);
+  --font-sans: var(--el-font-sans);
+  --radius-sm: var(--el-radius-sm);
+  --radius-md: var(--el-radius-md);
+  --radius-lg: var(--el-radius-lg);
+  --radius-xl: var(--el-radius-xl);
+  --shadow-card: var(--el-shadow-card);
+  --shadow-pop: var(--el-shadow-pop);
+}
+
+html { -webkit-text-size-adjust: 100%; }
+body {
+  background: var(--el-bg);
+  color: var(--el-ink);
+  font-family: var(--el-font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+@keyframes el-indeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(350%); }
+}
+
+/* Print: output ONLY the resume sheet, links stay clickable in the PDF */
+@media print {
+  @page { margin: 12mm; }
+  body { background: #fff !important; }
+  .no-print { display: none !important; }
+  .print-reset { padding: 0 !important; margin: 0 !important; max-width: none !important; display: block !important; }
+  .print-target {
+    border: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+  }
+  .print-target a { color: inherit !important; text-decoration: underline; }
+}
