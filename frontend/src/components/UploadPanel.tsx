@@ -108,7 +108,7 @@ export function UploadPanel({
       </div>
 
       <div>
-        <label htmlFor="strategy" className={label}>3. Baseline strategy <span className="font-normal text-ink-3">(used by Baseline and Compare)</span></label>
+        <label htmlFor="strategy" className={label}>3. Baseline strategy <span className="font-normal text-ink-3">(used for the Baseline result)</span></label>
         <select
           id="strategy"
           value={strategy}

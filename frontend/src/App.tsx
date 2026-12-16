@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, API_BASE_URL, compare, getHealth, tailor, validateFile } from './api';
-import { pickBest, type Candidate } from './bestResult';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ApiError, API_BASE_URL, compare, getHealth, validateFile } from './api';
+import { pickBest } from './bestResult';
 import { Badge, Button, Card, Segmented, useToast } from './components/ui';
 import { UploadPanel } from './components/UploadPanel';
 import { ResumeSheet } from './components/ResumeSheet';
 import { LinkAudit } from './components/LinkAudit';
-import { CompareView } from './components/CompareView';
+import { SampleKit } from './components/SampleKit';
 import { IconAlert, IconCheck, IconDownload } from './components/icons';
 import type {
-  CompareResponse, HealthResponse, NaiveStrategy, ResultKey, RunAction, TailorResponse, ViewName,
+  DiffSummary, HealthResponse, NaiveStrategy, ResultKey, TailorResponse, ViewName,
 } from './types';
 import { BASELINE_CAVEAT, KEY_LABEL, STRATEGY_OPTIONS, copyText, cx, isDocx } from './utils';
 
@@ -17,14 +17,10 @@ interface Results {
   hybrid?: TailorResponse;
   naive?: TailorResponse;
   naiveStrategy?: NaiveStrategy;
-  compare?: { data: CompareResponse; strategy: NaiveStrategy };
+  diff?: DiffSummary;
 }
 
-const RUN_LABEL: Record<RunAction, string> = {
-  hybrid: 'Running the Link-safe pipeline…',
-  naive: 'Running the Baseline (assumed naive parser)…',
-  compare: 'Comparing both pipelines…',
-};
+const RUN_LABEL = 'Running the Link-safe pipeline and the Baseline (assumed naive parser)…';
 
 export default function App() {
   const toast = useToast();
@@ -45,11 +41,10 @@ export default function App() {
   const [showRaw, setShowRaw] = useState(false);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
-  const [running, setRunning] = useState<RunAction | null>(null);
+  const [running, setRunning] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const lastAction = useRef<RunAction>('hybrid');
 
   /* ---- health ---- */
   const checkBackend = useCallback(async () => {
@@ -88,68 +83,48 @@ export default function App() {
     setStrategy(s);
   };
 
-  /* ---- run ---- */
-  const run = useCallback(async (action: RunAction) => {
+  /* ---- run (one call returns BOTH the link-safe and the baseline result) ---- */
+  const run = useCallback(async () => {
     if (!file || !jd.trim()) return;
     const fileErr = validateFile(file);
     if (fileErr) { setFileError(fileErr); return; }
 
     const ctrl = new AbortController();
     abortRef.current = ctrl;
-    lastAction.current = action;
     const sig = `${file.name}:${file.size}:${file.lastModified}:${jd.trim()}`;
-    const base = (prev: Results | null): Results => (prev && prev.sig === sig ? prev : { sig });
 
-    setRunning(action);
+    setRunning(true);
     setError(null);
     setBest(null);
     try {
-      if (action === 'hybrid') {
-        const d = await tailor(file, jd, 'hybrid_link_safe', strategy, ctrl.signal);
-        setResults((p) => ({ ...base(p), hybrid: d }));
-        setActiveKey('hybrid');
-        setView('result');
-      } else if (action === 'naive') {
-        const d = await tailor(file, jd, 'naive_broken', strategy, ctrl.signal);
-        setResults((p) => ({ ...base(p), naive: d, naiveStrategy: strategy }));
-        setActiveKey('naive');
-        setView('result');
-      } else {
-        const d = await compare(file, jd, strategy, ctrl.signal);
-        setResults((p) => ({
-          ...base(p),
-          hybrid: d.hybrid_result,
-          naive: d.naive_result,
-          naiveStrategy: strategy,
-          compare: { data: d, strategy },
-        }));
-        setView('compare');
-      }
+      const d = await compare(file, jd, strategy, ctrl.signal);
+      setResults({
+        sig,
+        hybrid: d.hybrid_result,
+        naive: d.naive_result,
+        naiveStrategy: strategy,
+        diff: d.diff_summary,
+      });
+      const pick = pickBest([
+        { key: 'hybrid', data: d.hybrid_result },
+        { key: 'naive', data: d.naive_result },
+      ]);
+      setBest(pick);
+      setActiveKey(pick?.key ?? 'hybrid');
       setShowRaw(false);
+      setView('result');
     } catch (e) {
       if (e instanceof ApiError && e.cancelled) toast('Run cancelled');
       else setError(e instanceof Error ? e.message : 'Something went wrong.');
     } finally {
-      setRunning(null);
+      setRunning(false);
       abortRef.current = null;
     }
   }, [file, jd, strategy, toast]);
 
-  /* ---- best result ---- */
-  const candidates = useMemo<Candidate[]>(() => {
-    const c: Candidate[] = [];
-    if (results?.hybrid) c.push({ key: 'hybrid', data: results.hybrid });
-    if (results?.naive) c.push({ key: 'naive', data: results.naive });
-    return c;
-  }, [results]);
-  const bestPick = useMemo(() => pickBest(candidates), [candidates]);
-
-  const useBest = () => {
-    if (!bestPick) return;
-    setBest(bestPick);
-    setActiveKey(bestPick.key);
-    setView('result');
-    toast(`Showing best result: ${KEY_LABEL[bestPick.key]}`);
+  const loadSample = (f: File, text: string) => {
+    onFile(f);
+    setJd(text);
   };
 
   /* ---- exports ---- */
@@ -157,7 +132,7 @@ export default function App() {
   const copy = async (text: string, what: string) =>
     toast((await copyText(text)) ? `${what} copied` : `Could not copy ${what}`);
 
-  const busy = running !== null;
+  const busy = running;
   const canRun = !!file && !!jd.trim() && !busy;
 
   const demo = health?.llm_backend === 'mock';
@@ -176,8 +151,7 @@ export default function App() {
           <nav aria-label="Views" className="flex items-center gap-5 text-[15px]">
             {([
               ['upload', 'Upload', true],
-              ['result', 'Result', !!active || !!results?.hybrid || !!results?.naive],
-              ['compare', 'Compare', !!results?.compare],
+              ['result', 'Result', !!results?.hybrid || !!results?.naive],
             ] as const).map(([v, label, enabled]) => (
               <button
                 key={v}
@@ -221,7 +195,7 @@ export default function App() {
             <div role="status" className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-3">
                 <span className="inline-flex items-center gap-2 rounded-lg border border-line px-3 py-1.5 text-sm text-ink-2">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-accent" /> {RUN_LABEL[running]}
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-accent" /> {RUN_LABEL}
                 </span>
                 <span className="text-sm text-ink-3">{elapsed}s · can take up to a minute with a real LLM</span>
               </div>
@@ -238,7 +212,7 @@ export default function App() {
           <div role="alert" className="no-print mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
             <span className="flex items-center gap-2"><IconAlert /> {error}</span>
             <span className="flex gap-2">
-              <Button onClick={() => void run(lastAction.current)} disabled={!canRun}>Retry</Button>
+              <Button onClick={() => void run()} disabled={!canRun}>Retry</Button>
               <Button variant="ghost" onClick={() => setError(null)}>Dismiss</Button>
             </span>
           </div>
@@ -264,22 +238,13 @@ export default function App() {
                 jd={jd} onJd={setJd} strategy={strategy} onStrategy={onStrategy}
               />
               <Card className="space-y-3 lg:sticky lg:top-6">
-                <h2 className="font-serif text-xl">Run</h2>
-                <Button variant="primary" className="w-full" disabled={!canRun} onClick={() => void run('hybrid')}>
-                  Run link-safe pipeline →
+                <SampleKit onLoad={loadSample} disabled={busy} />
+                <Button variant="primary" className="w-full" disabled={!canRun} onClick={() => void run()}>
+                  Run →
                 </Button>
-                <Button className="w-full" disabled={!canRun} onClick={() => void run('naive')}>
-                  Run baseline pipeline
-                </Button>
-                <Button className="w-full" disabled={!canRun} onClick={() => void run('compare')}>
-                  Compare both
-                </Button>
-                <Button className="w-full" disabled={!bestPick || busy} onClick={useBest}>
-                  <IconCheck /> Use best result
-                </Button>
-                {!canRun && !busy && <p className="text-xs text-ink-3">Add a resume and a job description to enable the run buttons.</p>}
+                {!canRun && !busy && <p className="text-xs text-ink-3">Add a resume and a job description to enable Run.</p>}
                 <p className="border-t border-line pt-3 text-xs text-ink-3">
-                  Baseline = <strong className="font-medium">Baseline (assumed naive parser)</strong>. {BASELINE_CAVEAT}
+                  One run produces two results: the <strong className="font-medium">Link-safe pipeline</strong> and the <strong className="font-medium">Baseline (assumed naive parser)</strong>. {BASELINE_CAVEAT}
                 </p>
               </Card>
             </div>
@@ -303,7 +268,6 @@ export default function App() {
                 {best?.key === activeKey && <Badge tone="dark"><IconCheck width={12} height={12} /> Best Result</Badge>}
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Button onClick={useBest} disabled={!bestPick || busy}>Use best result</Button>
                 <Button onClick={() => window.print()}><IconDownload /> Download PDF</Button>
                 <Button onClick={() => void copy(active.tailored_markdown, 'Markdown')}>Copy Markdown</Button>
                 <Button onClick={() => void copy(JSON.stringify(active, null, 2), 'JSON')}>Copy JSON</Button>
@@ -313,6 +277,9 @@ export default function App() {
               </div>
             </div>
 
+            {results.diff && (
+              <p className="no-print mb-3 font-serif text-xl leading-snug">{results.diff.summary}</p>
+            )}
             {best && (
               <p className="no-print mb-4 rounded-lg border border-line bg-surface px-4 py-2.5 text-sm text-ink-2">
                 <strong className="font-medium text-ink">Why this result: </strong>{best.reason}
@@ -342,21 +309,6 @@ export default function App() {
                 {JSON.stringify(active, null, 2)}
               </pre>
             )}
-          </div>
-        )}
-
-        {/* ---------- Compare ---------- */}
-        {view === 'compare' && results?.compare && (
-          <div className="no-print">
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-              <h1 className="font-serif text-3xl">Compare pipelines</h1>
-              <Button onClick={useBest} disabled={!bestPick || busy}><IconCheck /> Use best result</Button>
-            </div>
-            <CompareView
-              data={results.compare.data}
-              strategy={results.compare.strategy}
-              onOpen={(k) => { setActiveKey(k); setView('result'); setShowRaw(false); }}
-            />
           </div>
         )}
 

@@ -76,5 +76,4 @@ export interface HealthResponse {
 
 /* UI-only types */
 export type ResultKey = 'hybrid' | 'naive';
-export type ViewName = 'upload' | 'result' | 'compare';
-export type RunAction = 'hybrid' | 'naive' | 'compare';
+export type ViewName = 'upload' | 'result';
